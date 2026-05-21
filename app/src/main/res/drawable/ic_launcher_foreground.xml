@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Outer OS Academic Protection Shield -->
+    <path
+        android:strokeWidth="3"
+        android:strokeColor="#00F3FF"
+        android:fillColor="#151A2E"
+        android:pathData="M54,20 L82,32 L82,58 C82,75 70,86 54,92 C38,86 26,75 26,58 L26,32 Z" />
+        
+    <!-- Graduation Cap Diamond Deck -->
+    <path
+        android:fillColor="#BB86FC"
+        android:pathData="M38,45 L54,36 L70,45 L54,54 Z" />
+        
+    <!-- Graduation Academic Skull Cap Curve -->
+    <path
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFF"
+        android:fillColor="#00000000"
+        android:pathData="M43,48 L43,58 C43,62 54,64 54,64 C54,64 65,62 65,58 L65,48" />
+        
+    <!-- Standing Pink Tassel Accent -->
+    <path
+        android:strokeWidth="2"
+        android:strokeColor="#FF007F"
+        android:fillColor="#00000000"
+        android:pathData="M70,45 L75,54 L75,66" />
+</vector>

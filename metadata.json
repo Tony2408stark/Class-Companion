@@ -1,0 +1,6 @@
+{
+  "name": "Class Companion",
+  "description": "Ultimate College Class Companion: A premium, futuristic academic operating system combining timetables, smart reminders, AI assistant, lecture capture, and study planners.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
