@@ -74,3 +74,12 @@ data class QuickAnnounceEntity(
     val tag: String, // "Timetable", "Assignment", "Marks", "General"
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "attendance")
+data class AttendanceEntity(
+    @PrimaryKey(autoGenerate = true) val attendanceId: Int = 0,
+    val timetableId: Int,
+    val subjectId: Int,
+    val dateEpochDay: Long, // e.g. LocalDate.toEpochDay()
+    val isPresent: Boolean
+)

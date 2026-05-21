@@ -12,11 +12,27 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val database = AppDatabase.getDatabase(application)
     private val repository = Repository(database.appDao())
 
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                prepopulateDatabaseIfEmpty()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
     // --- Dynamic Time & Simulation Clock State ---
     // Allow simulating days (1 = Mon ... 7 = Sun) and hour/minutes to demonstrate transitions at any time.
-    val isSimulationActive = MutableStateFlow(true)
+    val isSimulationActive = MutableStateFlow(false)
     val simulatedDayOfWeek = MutableStateFlow(1) // Monday
     val simulatedTimeMinutes = MutableStateFlow(555) // 09:15 AM (540 + 15)
+
+    // --- UI Preferences ---
+    val tabLayoutMode = MutableStateFlow("BOTTOM") // "BOTTOM" or "PILL" or "RAIL"
+    val studentWebPortalLink = MutableStateFlow("")
+    val githubRepoLink = MutableStateFlow("")
+    val userLinkedInLink = MutableStateFlow("")
 
     // Current real-world calendar values for backup
     private val _realTimeMinutes = MutableStateFlow(getRealMinuteOfDay())
@@ -57,6 +73,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     val announcements = repository.allAnnouncements.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val attendanceRecords = repository.allAttendance.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -333,6 +355,23 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun toggleAttendance(timetableId: Int, subjectId: Int, dateEpochDay: Long, isPresent: Boolean) {
+        viewModelScope.launch {
+            val records = repository.allAttendance.first()
+            val existing = records.find { it.timetableId == timetableId && it.dateEpochDay == dateEpochDay }
+            if (existing != null) {
+                repository.updateAttendance(existing.copy(isPresent = isPresent))
+            } else {
+                repository.insertAttendance(AttendanceEntity(
+                    timetableId = timetableId,
+                    subjectId = subjectId,
+                    dateEpochDay = dateEpochDay,
+                    isPresent = isPresent
+                ))
+            }
+        }
+    }
+
     // --- Subjects syllabus & score counters ---
     fun updateSubjectSyllabus(subject: SubjectEntity, progress: Int) {
         viewModelScope.launch {
@@ -358,6 +397,308 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             )
         }
+    }
+
+    fun updateSubjectDetails(subjectId: Int, code: String, name: String, staffName: String, credits: Int, colorHex: String, isWeak: Boolean) {
+        viewModelScope.launch {
+            val existing = repository.getSubjectById(subjectId)
+            if (existing != null) {
+                repository.updateSubject(
+                    existing.copy(
+                        code = code,
+                        name = name,
+                        staffName = staffName,
+                        credits = credits,
+                        colorHex = colorHex,
+                        isWeakSubject = isWeak
+                    )
+                )
+            }
+        }
+    }
+
+    fun insertClass(
+        code: String,
+        name: String,
+        staffName: String,
+        colorHex: String,
+        credits: Int,
+        dayOfWeek: Int,
+        startTimeMinutes: Int,
+        endTimeMinutes: Int,
+        classType: String,
+        roomNumber: String
+    ) {
+        viewModelScope.launch {
+            val existingList = repository.allSubjects.first()
+            val existing = existingList.find { it.code.trim().equals(code.trim(), ignoreCase = true) }
+            val subjectId = if (existing != null) {
+                repository.updateSubject(
+                    existing.copy(
+                        name = name,
+                        staffName = staffName,
+                        colorHex = if (colorHex.isNotEmpty()) colorHex else existing.colorHex,
+                        credits = credits
+                    )
+                )
+                existing.subjectId
+            } else {
+                repository.insertSubject(
+                    SubjectEntity(
+                        code = code,
+                        name = name,
+                        staffName = staffName,
+                        colorHex = if (colorHex.isNotEmpty()) colorHex else "#22D3EE",
+                        credits = credits
+                    )
+                ).toInt()
+            }
+
+            repository.insertTimetable(
+                TimetableEntity(
+                    subjectId = subjectId,
+                    dayOfWeek = dayOfWeek,
+                    startTimeMinutes = startTimeMinutes,
+                    endTimeMinutes = endTimeMinutes,
+                    classType = classType,
+                    roomNumber = roomNumber
+                )
+            )
+        }
+    }
+
+    fun deleteTimetableSlot(id: Int) {
+        viewModelScope.launch {
+            repository.deleteTimetableById(id)
+        }
+    }
+
+    // AI Parser States
+    val aiTimetableParsingState = MutableStateFlow<String?>(null)
+    val aiExamParsingState = MutableStateFlow<String?>(null)
+
+    fun parseTranscriptImage(base64Image: String, onFinished: (List<String>, List<String>) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val apiKey = com.example.BuildConfig.GEMINI_API_KEY
+                if (apiKey == "MY_GEMINI_API_KEY" || apiKey.isEmpty()) {
+                     onFinished(emptyList(), emptyList())
+                     return@launch
+                }
+                
+                val prompt = """
+                    Analyze this uploaded academic transcript or mark sheet. Extract every subject's grade and its corresponding credit value.
+                    Respond ONLY with a raw JSON array of objects, no markdown formatting.
+                    [
+                      {
+                        "grade": "String (e.g. A+, O, B, S)",
+                        "credits": "String (e.g. 3, 4)"
+                      }
+                    ]
+                """.trimIndent()
+                
+                val request = com.example.data.GenerateContentRequest(
+                    contents = listOf(
+                        com.example.data.Content(
+                            parts = listOf(
+                                com.example.data.Part(text = prompt),
+                                com.example.data.Part(
+                                    inlineData = com.example.data.InlineData(
+                                        mimeType = "image/jpeg",
+                                        data = base64Image
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+
+                val apiResponse = com.example.data.RetrofitClient.service.generateContent(apiKey, request)
+                val response = apiResponse.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: throw Exception("Empty AI output.")
+                
+                var jsonText = response.trim()
+                if (jsonText.startsWith("```json")) jsonText = jsonText.removePrefix("```json")
+                if (jsonText.endsWith("```")) jsonText = jsonText.removeSuffix("```")
+                
+                val jsonArray = org.json.JSONArray(jsonText)
+                val gradesList = mutableListOf<String>()
+                val creditsList = mutableListOf<String>()
+                
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    gradesList.add(obj.optString("grade", ""))
+                    creditsList.add(obj.optString("credits", "3"))
+                }
+                
+                onFinished(gradesList, creditsList)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                onFinished(emptyList(), emptyList())
+            }
+        }
+    }
+
+    fun importExamTimetable(base64Image: String, onFinished: (Boolean, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            aiExamParsingState.value = "parsing"
+            try {
+                val apiKey = com.example.BuildConfig.GEMINI_API_KEY
+                if (apiKey == "MY_GEMINI_API_KEY" || apiKey.isEmpty()) {
+                     throw Exception("API Key pending configuration in Secrets panel.")
+                }
+
+                val prompt = """
+                    Analyze this uploaded exam timetable document. Extract every exam or deadline date for subjects.
+                    Respond ONLY with a raw JSON array of objects, no markdown formatting.
+                    [
+                      {
+                        "title": "String (e.g. End Semester Exam)",
+                        "subjectCode": "String (e.g. EC402, optional)",
+                        "description": "String (e.g. Details about chapters or weightage)",
+                        "dueTimestamp": 1690000000000 
+                      }
+                    ]
+                    Make sure dueTimestamp is a Long representing epoch MS of the exam date.
+                """.trimIndent()
+
+                val request = com.example.data.GenerateContentRequest(
+                    contents = listOf(
+                        com.example.data.Content(
+                            parts = listOf(
+                                com.example.data.Part(text = prompt),
+                                com.example.data.Part(inlineData = com.example.data.InlineData(mimeType = "image/jpeg", data = base64Image))
+                            )
+                        )
+                    )
+                )
+
+                val apiResponse = com.example.data.RetrofitClient.service.generateContent(apiKey, request)
+                val response = apiResponse.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: throw Exception("Empty AI output.")
+
+                var jsonText = response.trim()
+                if (jsonText.startsWith("```json")) jsonText = jsonText.removePrefix("```json")
+                if (jsonText.endsWith("```")) jsonText = jsonText.removeSuffix("```")
+                jsonText = jsonText.trim()
+
+                val jsonArray = org.json.JSONArray(jsonText)
+                if (jsonArray.length() == 0) throw Exception("No exams found in image content.")
+
+                val currentSubjects = repository.allSubjects.first()
+
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    val title = obj.optString("title", "Exam Notification")
+                    val subjectCode = obj.optString("subjectCode", "")
+                    val description = obj.optString("description", "Imported exam.")
+                    val dueTimestamp = obj.optLong("dueTimestamp", System.currentTimeMillis() + 86400000)
+
+                    val sub = currentSubjects.find { it.code.equals(subjectCode, true) || it.name.contains(subjectCode, true) }
+
+                    repository.insertReminder(
+                        ReminderEntity(
+                            subjectId = sub?.subjectId,
+                            title = title,
+                            description = description,
+                            dueDate = dueTimestamp,
+                            reminderType = "Exam",
+                            bringCollegeItems = "ID Card, Exam Board, Pens",
+                            isCompleted = false,
+                            urgencyLevel = 3,
+                            notifyBeforeMinutes = 60 * 24 * 7 // 1 week
+                        )
+                    )
+                }
+
+                aiExamParsingState.value = "success"
+                onFinished(true, "Parsed ${jsonArray.length()} exams into Planner!")
+            } catch (e: Exception) {
+                e.printStackTrace()
+                aiExamParsingState.value = "error: ${e.message}"
+                onFinished(false, e.localizedMessage ?: "Network/Parsing Error")
+            }
+        }
+    }
+
+    fun importImageTimetable(base64Image: String, onFinished: (Boolean, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            aiTimetableParsingState.value = "parsing"
+            try {
+                val response = GeminiService.recognizeTimetableFromImage(base64Image)
+                
+                // Clean the response if it has ```json headers
+                var jsonText = response.trim()
+                if (jsonText.startsWith("```json")) {
+                    jsonText = jsonText.removePrefix("```json")
+                }
+                if (jsonText.endsWith("```")) {
+                    jsonText = jsonText.removeSuffix("```")
+                }
+                jsonText = jsonText.trim()
+
+                val jsonArray = org.json.JSONArray(jsonText)
+                if (jsonArray.length() == 0) {
+                    throw Exception("No classes identified in the timetable.")
+                }
+
+                // First clear existing timetable if successfully parsed
+                repository.clearTimetable()
+
+                // Parse and insert subjects & timetable slots
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    val code = obj.optString("code", "SUB_${i}")
+                    val name = obj.optString("name", "Class ${i}")
+                    val staffName = obj.optString("staffName", "Professor")
+                    val credits = obj.optInt("credits", 3)
+                    val dayOfWeek = obj.optInt("dayOfWeek", 1)
+                    val startTimeMinutes = obj.optInt("startTimeMinutes", 540)
+                    val endTimeMinutes = obj.optInt("endTimeMinutes", 600)
+                    val classType = obj.optString("classType", "Theory")
+                    val roomNumber = obj.optString("roomNumber", "TBD")
+
+                    // Check if subject exists or insert new
+                    val existing = repository.allSubjects.first().find { it.code.equals(code, ignoreCase = true) || it.name.equals(name, ignoreCase = true) }
+                    val subjectId = if (existing != null) {
+                        existing.subjectId
+                    } else {
+                        repository.insertSubject(
+                            SubjectEntity(
+                                code = code,
+                                name = name,
+                                staffName = staffName,
+                                colorHex = getRandomNeonColorHex(i),
+                                credits = credits
+                            )
+                        ).toInt()
+                    }
+
+                    // Insert timetable slot
+                    repository.insertTimetable(
+                        TimetableEntity(
+                            subjectId = subjectId,
+                            dayOfWeek = dayOfWeek,
+                            startTimeMinutes = startTimeMinutes,
+                            endTimeMinutes = endTimeMinutes,
+                            classType = classType,
+                            roomNumber = roomNumber
+                        )
+                    )
+                }
+
+                aiTimetableParsingState.value = "success"
+                onFinished(true, "Timetable parsed and ${jsonArray.length()} classes successfully imported.")
+            } catch (e: Exception) {
+                e.printStackTrace()
+                val errMsg = e.localizedMessage ?: "Parsing failure. Check format or connection."
+                aiTimetableParsingState.value = errMsg
+                onFinished(false, errMsg)
+            }
+        }
+    }
+
+    private fun getRandomNeonColorHex(index: Int): String {
+        val colors = listOf("#22D3EE", "#9333EA", "#EC4899", "#10B981", "#F59E0B", "#F43F5E", "#84CC16", "#06B6D4")
+        return colors[index % colors.size]
     }
 
     fun deleteSubject(id: Int) {
@@ -398,5 +739,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             else -> hrs
         }
         return String.format("%02d:%02d %s", displayHrs, mins, ampm)
+    }
+
+    private suspend fun prepopulateDatabaseIfEmpty() {
+        // Sample data disabled, starting from blank skeleton.
     }
 }

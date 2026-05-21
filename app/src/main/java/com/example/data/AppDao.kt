@@ -79,4 +79,14 @@ interface AppDao {
 
     @Query("DELETE FROM quick_announcements WHERE announceId = :id")
     suspend fun deleteAnnouncementById(id: Int)
+
+    // --- Attendance ---
+    @Query("SELECT * FROM attendance")
+    fun getAllAttendance(): Flow<List<AttendanceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttendance(attendance: AttendanceEntity)
+
+    @Update
+    suspend fun updateAttendance(attendance: AttendanceEntity)
 }

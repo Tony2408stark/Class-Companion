@@ -54,4 +54,11 @@ class Repository(private val appDao: AppDao) {
     suspend fun insertAnnouncement(announce: QuickAnnounceEntity) = appDao.insertAnnouncement(announce)
 
     suspend fun deleteAnnouncementById(id: Int) = appDao.deleteAnnouncementById(id)
+
+    // --- Attendance ---
+    val allAttendance: Flow<List<AttendanceEntity>> = appDao.getAllAttendance()
+
+    suspend fun insertAttendance(attendance: AttendanceEntity) = appDao.insertAttendance(attendance)
+
+    suspend fun updateAttendance(attendance: AttendanceEntity) = appDao.updateAttendance(attendance)
 }

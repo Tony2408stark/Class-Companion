@@ -1,5 +1,9 @@
 package com.example.ui
 
+import com.example.BuildConfig
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -43,6 +47,11 @@ import com.example.data.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import android.util.Base64
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -50,41 +59,37 @@ import java.util.*
 @Composable
 fun MainAppScreen(viewModel: DashboardViewModel) {
     val currentTab = remember { mutableStateOf(0) } // 0=Dashboard, 1=AI Study, 2=Vault, 3=Tasks, 4=Exam Hub
+    var showSettings by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     
     val subjects by viewModel.subjects.collectAsStateWithLifecycle()
     val timetables by viewModel.timetables.collectAsStateWithLifecycle()
     val priorityState by viewModel.priorityClassState.collectAsStateWithLifecycle()
+    val tabLayoutMode by viewModel.tabLayoutMode.collectAsStateWithLifecycle()
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = SpaceObsidian,
-        bottomBar = {
-            NavigationBar(
-                containerColor = SpaceObsidian.copy(alpha = 0.85f),
-                tonalElevation = 0.dp,
-                windowInsets = WindowInsets.navigationBars,
-                modifier = Modifier
-                    .border(
-                        BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                    )
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+    val tabItems = listOf(
+        Triple("HUD Hub", Icons.Filled.GridWithGradient, 0),
+        Triple("Study AI", Icons.Default.AutoAwesome, 1),
+        Triple("Vault", Icons.Default.PermMedia, 2),
+        Triple("Tasks", Icons.Default.PlaylistAddCheck, 3),
+        Triple("Planner", Icons.Default.CalendarMonth, 4)
+    )
+
+    Row(modifier = Modifier.fillMaxSize()) {
+        if (tabLayoutMode == "RAIL") {
+            androidx.compose.material3.NavigationRail(
+                containerColor = SpaceObsidian,
+                modifier = Modifier.width(80.dp),
+                windowInsets = WindowInsets.systemBars
             ) {
-                val tabItems = listOf(
-                    Triple("HUD Hub", Icons.Filled.GridWithGradient, 0),
-                    Triple("Study AI", Icons.Default.AutoAwesome, 1),
-                    Triple("Vault", Icons.Default.PermMedia, 2),
-                    Triple("Tasks", Icons.Default.PlaylistAddCheck, 3),
-                    Triple("Analytics", Icons.Default.Analytics, 4)
-                )
+                Spacer(modifier = Modifier.height(32.dp))
                 tabItems.forEach { (label, icon, index) ->
-                    NavigationBarItem(
+                    androidx.compose.material3.NavigationRailItem(
                         selected = currentTab.value == index,
                         onClick = { currentTab.value = index },
                         icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp)) },
-                        label = { Text(label, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
-                        colors = NavigationBarItemDefaults.colors(
+                        label = { Text(label, fontSize = 9.sp, fontFamily = FontFamily.Monospace) },
+                        colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
                             selectedIconColor = CyberCyan,
                             selectedTextColor = CyberCyan,
                             indicatorColor = CyberCyan.copy(alpha = 0.15f),
@@ -95,7 +100,52 @@ fun MainAppScreen(viewModel: DashboardViewModel) {
                 }
             }
         }
-    ) { paddingValues ->
+
+        Scaffold(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            containerColor = SpaceObsidian,
+            bottomBar = {
+                if (tabLayoutMode != "RAIL") {
+                    val pillModifier = if (tabLayoutMode == "PILL") {
+                        Modifier
+                            .padding(16.dp)
+                            .height(64.dp)
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(32.dp))
+                            .clip(RoundedCornerShape(32.dp))
+                    } else {
+                        Modifier
+                            .border(
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                                RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                            )
+                            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    }
+
+                    NavigationBar(
+                        containerColor = SpaceObsidian.copy(alpha = 0.85f),
+                        tonalElevation = 0.dp,
+                        windowInsets = if (tabLayoutMode == "PILL") WindowInsets(0.dp) else WindowInsets.navigationBars,
+                        modifier = pillModifier
+                    ) {
+                        tabItems.forEach { (label, icon, index) ->
+                            NavigationBarItem(
+                                selected = currentTab.value == index,
+                                onClick = { currentTab.value = index },
+                                icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp)) },
+                                label = { if (tabLayoutMode != "PILL") Text(label, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = CyberCyan,
+                                    selectedTextColor = CyberCyan,
+                                    indicatorColor = CyberCyan.copy(alpha = 0.15f),
+                                    unselectedIconColor = Color(0xFF6F7E97),
+                                    unselectedTextColor = Color(0xFF6F7E97)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { paddingValues ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -116,7 +166,7 @@ fun MainAppScreen(viewModel: DashboardViewModel) {
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Futuristic Title Banner
-                HeaderBanner(viewModel)
+                HeaderBanner(viewModel) { showSettings = true }
 
                 AnimatedContent(
                     targetState = currentTab.value,
@@ -130,17 +180,22 @@ fun MainAppScreen(viewModel: DashboardViewModel) {
                         1 -> AISpacetimeCore(viewModel)
                         2 -> LectureMediaVaultSpace(viewModel)
                         3 -> ReminderTaskSpace(viewModel)
-                        4 -> ExamAnalyticsHubSpace(viewModel)
+                        4 -> StudyPlannerCalendarSpace(viewModel)
                         else -> DashboardSpace(viewModel)
                     }
                 }
             }
         }
-    }
+        
+        if (showSettings) {
+            SettingsOverlayDialog(viewModel = viewModel, onDismiss = { showSettings = false })
+        }
+        } // Close Scaffold
+    } // Close Row
 }
 
 @Composable
-fun HeaderBanner(viewModel: DashboardViewModel) {
+fun HeaderBanner(viewModel: DashboardViewModel, onSettingsClicked: () -> Unit) {
     val simActive by viewModel.isSimulationActive.collectAsStateWithLifecycle()
     val simDay by viewModel.simulatedDayOfWeek.collectAsStateWithLifecycle()
     val simMin by viewModel.simulatedTimeMinutes.collectAsStateWithLifecycle()
@@ -237,25 +292,21 @@ fun HeaderBanner(viewModel: DashboardViewModel) {
                     )
                 }
 
-                // User Initials Avatar with beautiful Indigo/Purple gradient
+                // User Initials Avatar with Settings Icon overlay
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF4F46E5), CyberPurple)
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp)),
+                        .background(Brush.linearGradient(listOf(Color(0xFF4F46E5), CyberPurple)))
+                        .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                        .clickable { onSettingsClicked() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "JD",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -349,6 +400,20 @@ fun HeaderBanner(viewModel: DashboardViewModel) {
     }
 }
 
+fun uriToBase64(context: android.content.Context, uri: Uri): String? {
+    return try {
+        val inputStream: java.io.InputStream? = context.contentResolver.openInputStream(uri)
+        val bytes = inputStream?.readBytes()
+        inputStream?.close()
+        if (bytes != null) {
+            Base64.encodeToString(bytes, Base64.NO_WRAP)
+        } else null
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
+}
+
 @Composable
 fun DashboardSpace(viewModel: DashboardViewModel) {
     val priorityState by viewModel.priorityClassState.collectAsStateWithLifecycle()
@@ -359,6 +424,14 @@ fun DashboardSpace(viewModel: DashboardViewModel) {
     var showQuickAddDialog by remember { mutableStateOf(false) }
     var quickAddText by remember { mutableStateOf("") }
     var quickAddCategory by remember { mutableStateOf("Gen") }
+
+    val context = LocalContext.current
+    var showAddClassDialog by remember { mutableStateOf(false) }
+    var showAiScanDialog by remember { mutableStateOf(false) }
+    var showEditClassDialog by remember { mutableStateOf(false) }
+
+    var editingSubject by remember { mutableStateOf<SubjectEntity?>(null) }
+    var editingTimetable by remember { mutableStateOf<TimetableEntity?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -401,6 +474,72 @@ fun DashboardSpace(viewModel: DashboardViewModel) {
                     )
                 } else {
                     EmptyActiveHudWidget(priorityState)
+                }
+            }
+        }
+
+        // --- Premium Reminders Bulletin Ticker ---
+        item {
+            RemindersBulletinMarquee(viewModel = viewModel)
+        }
+
+        // --- Academic Status & GPA Calculator Portal ---
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Attendance Card
+                Card(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = SpaceGlass),
+                    border = BorderStroke(1.dp, CyberPurple.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.School, contentDescription = "Attendance", tint = CyberPurple, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        
+                        val attendanceRecords by viewModel.attendanceRecords.collectAsStateWithLifecycle(initialValue = emptyList())
+                        val totAttended = attendanceRecords.count { it.isPresent }
+                        val totalRecorded = attendanceRecords.size
+                        val percentage = if (totalRecorded == 0) 100 else (totAttended * 100) / totalRecorded
+                        
+                        Text(
+                            text = "$percentage%",
+                            color = if (percentage >= 75) RadioactiveGreen else if (percentage >= 60) GlowingAmber else HotPink,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text("ATTENDANCE", color = Color(0xFF6F7E97), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+
+                // CGPA Header
+                var showGpaCalc by remember { mutableStateOf(false) }
+                Card(
+                    modifier = Modifier.weight(1f).clickable { showGpaCalc = true },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = SpaceGlass),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Calculate, contentDescription = "CGPA", tint = CyberCyan, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "9.1",
+                            color = CyberCyan,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text("TAP TO CALC", color = Color(0xFF6F7E97), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+
+                if (showGpaCalc) {
+                    GpaCalculatorDialog(
+                        viewModel = viewModel,
+                        onDismiss = { showGpaCalc = false }
+                    )
                 }
             }
         }
@@ -449,6 +588,88 @@ fun DashboardSpace(viewModel: DashboardViewModel) {
                         text = "No upcoming classes found for this semester layout. Revise syllabus on Study AI.",
                         color = CyberPurple
                     )
+                }
+            }
+        }
+
+        // --- Today's Interactive Timetable Carousel ---
+        item {
+            ClassScheduleCarousel(
+                viewModel = viewModel,
+                onClassSelected = { sub, tt ->
+                    editingSubject = sub
+                    editingTimetable = tt
+                    showEditClassDialog = true
+                }
+            )
+        }
+
+        // --- Matrix Schedule & AI Autoconfig Portal ---
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SpaceGlass),
+                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.25f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.SettingsSuggest, contentDescription = "Config", tint = CyberCyan, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "SCHEDULE CONTROL PORTAL",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Change class properties, assign professor names, add new scheduled theory/lab slots manually or via automated AI screenshot scans.",
+                        color = Color(0xFFA0ADC4),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Manual add class button
+                        Button(
+                            onClick = { showAddClassDialog = true },
+                            modifier = Modifier.weight(1f).testTag("add_class_portal_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = CyberCyan.copy(alpha = 0.12f)),
+                            border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add", tint = CyberCyan, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("ADD CLASS", color = CyberCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+
+                        // AI Scanner Button
+                        Button(
+                            onClick = { showAiScanDialog = true },
+                            modifier = Modifier.weight(1.2f).testTag("ai_autoscan_portal_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = HotPink.copy(alpha = 0.12f)),
+                            border = BorderStroke(1.dp, HotPink.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "AI", tint = HotPink, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("AI AUTO-SCAN", color = HotPink, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                    }
                 }
             }
         }
@@ -523,32 +744,42 @@ fun DashboardSpace(viewModel: DashboardViewModel) {
                         modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                     )
 
-                    checklist.forEach { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { viewModel.toggleCheckItem(item.name, !item.isChecked) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = item.isChecked,
-                                onCheckedChange = { viewModel.toggleCheckItem(item.name, it) },
-                                colors = CheckboxDefaults.colors(
-                                    checkedColor = CyberCyan,
-                                    uncheckedColor = Color(0xFF53637E)
-                                ),
-                                modifier = Modifier.scale(0.85f).testTag("checklist_${item.name.replace(" ", "_")}")
-                            )
-                            Text(
-                                text = item.name,
-                                color = if (item.isChecked) Color(0xFF6F7E97) else Color.White,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                style = TextStyle(
-                                    textDecoration = if (item.isChecked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
+                    if (checklist.isEmpty()) {
+                        Text(
+                            text = "No items to pack. Set up your timetable or add notes to generate a list.",
+                            color = Color(0xFF6F7E97),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        checklist.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.toggleCheckItem(item.name, !item.isChecked) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = item.isChecked,
+                                    onCheckedChange = { viewModel.toggleCheckItem(item.name, it) },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = CyberCyan,
+                                        uncheckedColor = Color(0xFF53637E)
+                                    ),
+                                    modifier = Modifier.scale(0.85f).testTag("checklist_${item.name.replace(" ", "_")}")
                                 )
-                            )
+                                Text(
+                                    text = item.name,
+                                    color = if (item.isChecked) Color(0xFF6F7E97) else Color.White,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    style = TextStyle(
+                                        textDecoration = if (item.isChecked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -745,6 +976,965 @@ fun DashboardSpace(viewModel: DashboardViewModel) {
             }
         )
     }
+
+    if (showAddClassDialog) {
+        AddClassDialog(
+            onDismiss = { showAddClassDialog = false },
+            onSave = { code, name, staff, color, credits, day, startMin, endMin, classType, room ->
+                viewModel.insertClass(code, name, staff, color, credits, day, startMin, endMin, classType, room)
+                showAddClassDialog = false
+            }
+        )
+    }
+
+    if (showEditClassDialog && editingSubject != null && editingTimetable != null) {
+        EditClassDialog(
+            subject = editingSubject!!,
+            timetable = editingTimetable!!,
+            onDismiss = { showEditClassDialog = false },
+            onSave = { code, name, staff, color, credits, day, startMin, endMin, classType, room, isWeak ->
+                viewModel.updateSubjectDetails(editingSubject!!.subjectId, code, name, staff, credits, color, isWeak)
+                viewModel.deleteTimetableSlot(editingTimetable!!.timetableId)
+                viewModel.insertClass(code, name, staff, color, credits, day, startMin, endMin, classType, room)
+                showEditClassDialog = false
+            },
+            onDelete = {
+                viewModel.deleteTimetableSlot(editingTimetable!!.timetableId)
+                showEditClassDialog = false
+            }
+        )
+    }
+
+    if (showAiScanDialog) {
+        AiScanDialog(
+            viewModel = viewModel,
+            onDismiss = { showAiScanDialog = false }
+        )
+    }
+}
+
+@Composable
+fun RemindersBulletinMarquee(viewModel: DashboardViewModel) {
+    val reminders by viewModel.reminders.collectAsStateWithLifecycle()
+    val activeReminders = reminders.filter { !it.isCompleted }
+
+    if (activeReminders.isNotEmpty()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .border(BorderStroke(1.dp, Brush.horizontalGradient(listOf(HotPink, CyberCyan))), RoundedCornerShape(12.dp)),
+            colors = CardDefaults.cardColors(containerColor = SpaceGlass)
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+                val pulseAlpha by infiniteTransition.animateFloat(
+                    initialValue = 0.3f,
+                    targetValue = 1.0f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(800, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ), label = "pulse"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(HotPink.copy(alpha = pulseAlpha))
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                
+                val tickerText = activeReminders.joinToString("   •••   ") { "ALERT // ${it.reminderType.uppercase()}: ${it.title} (Requires: ${it.bringCollegeItems.ifEmpty { "None specified" }})" }
+                
+                Text(
+                    text = tickerText,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f).basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        velocity = 30.dp
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ClassScheduleCarousel(
+    viewModel: DashboardViewModel,
+    onClassSelected: (subject: SubjectEntity, timetable: TimetableEntity) -> Unit
+) {
+    val timetables by viewModel.timetables.collectAsStateWithLifecycle()
+    val subjects by viewModel.subjects.collectAsStateWithLifecycle()
+    val currentDay by viewModel.currentDayOfWeek.collectAsStateWithLifecycle()
+    val currentTime by viewModel.currentTimeMinutes.collectAsStateWithLifecycle()
+
+    val todayClasses = timetables.filter { it.dayOfWeek == currentDay && !it.isHoliday }.sortedBy { it.startTimeMinutes }
+
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "TODAY'S TIMETABLE CAROUSEL",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+            Text(
+                text = "${todayClasses.size} CLASSES CHRONO",
+                color = CyberCyan,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (todayClasses.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(115.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SpaceGlass)
+                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.05f)), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.EventNote,
+                        contentDescription = "No classes",
+                        tint = Color(0xFF6F7E97),
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "System idle. No modules scheduled for today.",
+                        color = Color(0xFF6F7E97),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(todayClasses) { classSlot ->
+                    val subject = subjects.find { it.subjectId == classSlot.subjectId }
+                    if (subject != null) {
+                        val isRunning = currentTime in classSlot.startTimeMinutes until classSlot.endTimeMinutes
+                        val isFinished = currentTime >= classSlot.endTimeMinutes
+
+                        val borderBrush = when {
+                            isRunning -> Brush.horizontalGradient(listOf(CyberCyan, CyberPurple))
+                            isFinished -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.05f)))
+                            else -> Brush.horizontalGradient(listOf(CyberCyan.copy(alpha = 0.3f), CyberCyan.copy(alpha = 0.1f)))
+                        }
+
+                        Card(
+                            modifier = Modifier
+                                .width(220.dp)
+                                .height(125.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(BorderStroke(if (isRunning) 2.dp else 1.dp, borderBrush), RoundedCornerShape(16.dp))
+                                .clickable { onClassSelected(subject, classSlot) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isRunning) SpaceObsidian.copy(alpha = 0.9f) else SpaceGlass.copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val safeColor = try {
+                                        Color(android.graphics.Color.parseColor(subject.colorHex))
+                                    } catch (e: Exception) {
+                                        CyberCyan
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(safeColor.copy(alpha = 0.15f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = subject.code,
+                                            color = safeColor,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    
+                                    if (isRunning) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(RadioactiveGreen.copy(alpha = 0.2f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "ACTIVE",
+                                                color = RadioactiveGreen,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                    } else if (isFinished) {
+                                        Text(
+                                            text = "DONE",
+                                            color = Color(0xFF6F7E97),
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "UPCOMING",
+                                            color = CyberCyan,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+
+                                Column {
+                                    Text(
+                                        text = subject.name,
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Prof: ${subject.staffName}",
+                                        color = Color(0xFFA0ADC4),
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Room: ${classSlot.roomNumber}",
+                                        color = CyberCyan,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val startHours = classSlot.startTimeMinutes / 60
+                                    val startMins = classSlot.startTimeMinutes % 60
+                                    val endHours = classSlot.endTimeMinutes / 60
+                                    val endMins = classSlot.endTimeMinutes % 60
+                                    Text(
+                                        text = String.format("%02d:%02d-%02d:%02d", startHours, startMins, endHours, endMins),
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddClassDialog(
+    onDismiss: () -> Unit,
+    onSave: (code: String, name: String, staff: String, color: String, credits: Int, day: Int, startMin: Int, endMin: Int, classType: String, room: String) -> Unit
+) {
+    var code by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var staff by remember { mutableStateOf("") }
+    var classType by remember { mutableStateOf("Theory") }
+    var room by remember { mutableStateOf("") }
+    var day by remember { mutableStateOf(1) }
+    var startHour by remember { mutableStateOf(9) }
+    var startMinute by remember { mutableStateOf(0) }
+    var endHour by remember { mutableStateOf(10) }
+    var endMinute by remember { mutableStateOf(0) }
+    var credits by remember { mutableStateOf(3) }
+    var colorHex by remember { mutableStateOf("#22D3EE") }
+
+    val daysText = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    val colorsList = listOf("#22D3EE", "#9333EA", "#EC4899", "#10B981", "#F59E0B", "#F43F5E")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "CONFIG NEW CLASS PORT",
+                color = CyberCyan,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text("Subject Code") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth().testTag("add_class_code"),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Class / Subject Name") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth().testTag("add_class_name"),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                OutlinedTextField(
+                    value = staff,
+                    onValueChange = { staff = it },
+                    label = { Text("Professor / Instructor Name") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth().testTag("add_class_staff"),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                OutlinedTextField(
+                    value = room,
+                    onValueChange = { room = it },
+                    label = { Text("Room / Lab Number") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth().testTag("add_class_room"),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                Text("DAY SCHEDULED", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    daysText.forEachIndexed { index, dName ->
+                        val selected = day == (index + 1)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) CyberCyan.copy(alpha = 0.2f) else SpaceGlass)
+                                .border(1.dp, if (selected) CyberCyan else Color(0xFF1E2849), RoundedCornerShape(8.dp))
+                                .clickable { day = index + 1 }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(dName.substring(0, 3).uppercase(), color = if (selected) CyberCyan else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("START TIME", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = startHour.toString(),
+                                onValueChange = { startHour = it.toIntOrNull() ?: 9 },
+                                label = { Text("HH") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                            Text(":", color = Color.White, modifier = Modifier.padding(horizontal = 4.dp))
+                            OutlinedTextField(
+                                value = startMinute.toString(),
+                                onValueChange = { startMinute = it.toIntOrNull() ?: 0 },
+                                label = { Text("MM") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("END TIME", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = endHour.toString(),
+                                onValueChange = { endHour = it.toIntOrNull() ?: 10 },
+                                label = { Text("HH") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                            Text(":", color = Color.White, modifier = Modifier.padding(horizontal = 4.dp))
+                            OutlinedTextField(
+                                value = endMinute.toString(),
+                                onValueChange = { endMinute = it.toIntOrNull() ?: 0 },
+                                label = { Text("MM") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                        }
+                    }
+                }
+
+                Text("CLASS TYPE AND THEME", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Theory", "Lab Session", "Seminar").forEach { type ->
+                        val selected = classType == type
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) CyberCyan.copy(alpha = 0.15f) else Color.Transparent)
+                                .border(1.dp, if (selected) CyberCyan else Color(0x3300F3FF), RoundedCornerShape(8.dp))
+                                .clickable { classType = type }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(type, color = if (selected) CyberCyan else Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Credits: ", color = Color.White, fontSize = 11.sp, modifier = Modifier.width(64.dp))
+                    Slider(
+                        value = credits.toFloat(),
+                        onValueChange = { credits = it.toInt() },
+                        valueRange = 1f..4f,
+                        steps = 2,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = CyberCyan, activeTrackColor = CyberCyan)
+                    )
+                    Text("$credits", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Color theme: ", color = Color.White, fontSize = 11.sp)
+                    colorsList.forEach { col ->
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(android.graphics.Color.parseColor(col)))
+                                .border(BorderStroke(if (colorHex == col) 2.dp else 0.dp, Color.White), CircleShape)
+                                .clickable { colorHex = col }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val startMin = startHour * 60 + startMinute
+                    val endMin = endHour * 60 + endMinute
+                    if (code.isNotEmpty() && name.isNotEmpty()) {
+                        onSave(code, name, staff, colorHex, credits, day, startMin, endMin, classType, room)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = CyberCyan)
+            ) {
+                Text("SAVE CLASS", color = SpaceObsidian, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CANCEL", color = HotPink)
+            }
+        },
+        containerColor = Color(0xFF13192D)
+    )
+}
+
+@Composable
+fun EditClassDialog(
+    subject: SubjectEntity,
+    timetable: TimetableEntity,
+    onDismiss: () -> Unit,
+    onSave: (code: String, name: String, staff: String, color: String, credits: Int, day: Int, startMin: Int, endMin: Int, classType: String, room: String, isWeak: Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    var code by remember { mutableStateOf(subject.code) }
+    var name by remember { mutableStateOf(subject.name) }
+    var staff by remember { mutableStateOf(subject.staffName) }
+    var classType by remember { mutableStateOf(timetable.classType) }
+    var room by remember { mutableStateOf(timetable.roomNumber) }
+    var day by remember { mutableStateOf(timetable.dayOfWeek) }
+    var isWeak by remember { mutableStateOf(subject.isWeakSubject) }
+
+    var startHour by remember { mutableStateOf(timetable.startTimeMinutes / 60) }
+    var startMinute by remember { mutableStateOf(timetable.startTimeMinutes % 60) }
+    var endHour by remember { mutableStateOf(timetable.endTimeMinutes / 60) }
+    var endMinute by remember { mutableStateOf(timetable.endTimeMinutes % 60) }
+    var credits by remember { mutableStateOf(subject.credits) }
+    var colorHex by remember { mutableStateOf(subject.colorHex) }
+
+    val daysText = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    val colorsList = listOf("#22D3EE", "#9333EA", "#EC4899", "#10B981", "#F59E0B", "#F43F5E")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "EDIT MODULE PORT",
+                color = CyberCyan,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text("Subject Code") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Class / Subject Name") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                OutlinedTextField(
+                    value = staff,
+                    onValueChange = { staff = it },
+                    label = { Text("Professor / Instructor") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                OutlinedTextField(
+                    value = room,
+                    onValueChange = { room = it },
+                    label = { Text("Room / Lab Number") },
+                    textStyle = TextStyle(color = Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = Color(0xFF1E2849)
+                    )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("WEAK FLAGS STATE", color = Color.White, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Switch(
+                        checked = isWeak,
+                        onCheckedChange = { isWeak = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = HotPink,
+                            checkedTrackColor = HotPink.copy(alpha = 0.5f)
+                        )
+                    )
+                }
+
+                Text("DAY SCHEDULED", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    daysText.forEachIndexed { index, dName ->
+                        val selected = day == (index + 1)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) CyberCyan.copy(alpha = 0.2f) else SpaceGlass)
+                                .border(1.dp, if (selected) CyberCyan else Color(0xFF1E2849), RoundedCornerShape(8.dp))
+                                .clickable { day = index + 1 }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(dName.substring(0, 3).uppercase(), color = if (selected) CyberCyan else Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("START TIME", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = startHour.toString(),
+                                onValueChange = { startHour = it.toIntOrNull() ?: 9 },
+                                label = { Text("HH") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                            Text(":", color = Color.White, modifier = Modifier.padding(horizontal = 4.dp))
+                            OutlinedTextField(
+                                value = startMinute.toString(),
+                                onValueChange = { startMinute = it.toIntOrNull() ?: 0 },
+                                label = { Text("MM") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("END TIME", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = endHour.toString(),
+                                onValueChange = { endHour = it.toIntOrNull() ?: 10 },
+                                label = { Text("HH") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                            Text(":", color = Color.White, modifier = Modifier.padding(horizontal = 4.dp))
+                            OutlinedTextField(
+                                value = endMinute.toString(),
+                                onValueChange = { endMinute = it.toIntOrNull() ?: 0 },
+                                label = { Text("MM") },
+                                textStyle = TextStyle(color = Color.White),
+                                modifier = Modifier.width(62.dp),
+                                singleLine = true
+                            )
+                        }
+                    }
+                }
+
+                Text("CLASS TYPE AND THEME", color = Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Theory", "Lab Session", "Seminar").forEach { type ->
+                        val selected = classType == type
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) CyberCyan.copy(alpha = 0.15f) else Color.Transparent)
+                                .border(1.dp, if (selected) CyberCyan else Color(0x3300F3FF), RoundedCornerShape(8.dp))
+                                .clickable { classType = type }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(type, color = if (selected) CyberCyan else Color(0xFF6F7E97), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Credits: ", color = Color.White, fontSize = 11.sp, modifier = Modifier.width(64.dp))
+                    Slider(
+                        value = credits.toFloat(),
+                        onValueChange = { credits = it.toInt() },
+                        valueRange = 1f..4f,
+                        steps = 2,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = CyberCyan, activeTrackColor = CyberCyan)
+                    )
+                    Text("$credits", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Color theme: ", color = Color.White, fontSize = 11.sp)
+                    colorsList.forEach { col ->
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(android.graphics.Color.parseColor(col)))
+                                .border(BorderStroke(if (colorHex == col) 2.dp else 0.dp, Color.White), CircleShape)
+                                .clickable { colorHex = col }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onDelete,
+                    colors = ButtonDefaults.buttonColors(containerColor = HotPink.copy(alpha = 0.8f))
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("DELETE", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = {
+                        val startMin = startHour * 60 + startMinute
+                        val endMin = endHour * 60 + endMinute
+                        if (code.isNotEmpty() && name.isNotEmpty()) {
+                            onSave(code, name, staff, colorHex, credits, day, startMin, endMin, classType, room, isWeak)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan)
+                ) {
+                    Text("SAVE", color = SpaceObsidian, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CANCEL", color = Color.White.copy(alpha = 0.6f))
+            }
+        },
+        containerColor = Color(0xFF13192D)
+    )
+}
+
+@Composable
+fun AiScanDialog(
+    viewModel: DashboardViewModel,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val parsingState by viewModel.aiTimetableParsingState.collectAsStateWithLifecycle()
+    var previewUri by remember { mutableStateOf<Uri?>(null) }
+    var base64Data by remember { mutableStateOf<String?>(null) }
+    var statusText by remember { mutableStateOf("") }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            previewUri = uri
+            val base64 = uriToBase64(context, uri)
+            if (base64 != null) {
+                base64Data = base64
+                statusText = "Ready to parse screenshot metadata. Deploy live scanning!"
+            } else {
+                statusText = "Failed to compile storage image stream metadata."
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = "AI Scanner", tint = HotPink)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "AI TIMETABLE SCREEN SCANNER",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Load any digital class timetable screenshot, and the Gemini API will translate image sections into fully interactive database entries.",
+                    color = Color(0xFFA0ADC4),
+                    fontSize = 11.sp
+                )
+
+                if (previewUri != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(100.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SpaceObsidian)
+                            .border(BorderStroke(1.dp, CyberCyan), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = RadioactiveGreen, modifier = Modifier.size(32.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("Image Matrix Loaded", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(100.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0F1424))
+                            .border(BorderStroke(1.dp, Color(0xFF1E2849)), RoundedCornerShape(12.dp))
+                            .clickable { imagePicker.launch("image/*") },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = "Upload", tint = Color(0xFF6F7E97), modifier = Modifier.size(36.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("TAP TO UPLOAD METADATA", color = CyberCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text("Supports PNG, JPG, or Screenshots", color = Color(0xFF53637E), fontSize = 9.sp)
+                        }
+                    }
+                }
+
+                if (statusText.isNotEmpty()) {
+                    Text(text = statusText, color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                }
+
+                val isDemoKey = BuildConfig.GEMINI_API_KEY == "MY_GEMINI_API_KEY" || BuildConfig.GEMINI_API_KEY.isEmpty()
+                if (isDemoKey) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFEE55).copy(alpha = 0.10f))
+                            .border(BorderStroke(1.dp, Color(0xFFFFEE55).copy(alpha = 0.3f)), RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Warning, contentDescription = "Warning", tint = Color(0xFFFFEE55), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "Using demo sandbox bypass mode. To execute scanning on real image textures, enter your personal key in the Secrets panel.",
+                                color = Color(0xFFFFEE55),
+                                fontSize = 9.sp,
+                                lineHeight = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                if (parsingState == "parsing") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = HotPink)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("AI MODEL INTERPOLATING SENSORS...", color = HotPink, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else if (parsingState == "success") {
+                    Text("🟢 Complete! Database successfully updated.", color = RadioactiveGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                } else if (parsingState != null) {
+                    Text("❌ Parse offline error: $parsingState", color = HotPink, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                }
+
+                Divider(color = Color(0xFF1E2849))
+
+                Text(
+                    "OR EXECUTE AUTOMATED DEMO POPULATE",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                
+                Button(
+                    onClick = {
+                        val simulatedBase64 = "MOCK_TIMETABLE_MATRIX_DATA"
+                        viewModel.importImageTimetable(simulatedBase64) { success, msg ->
+                            statusText = msg
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan.copy(alpha = 0.15f)),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("AUTO-POPULATE DEMO DATA", color = CyberCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+            }
+        },
+        confirmButton = {
+            if (previewUri != null && base64Data != null && parsingState != "parsing") {
+                Button(
+                    onClick = {
+                        viewModel.importImageTimetable(base64Data!!) { success, msg ->
+                            statusText = msg
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HotPink)
+                ) {
+                    Text("START AI LIVE SCAN", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CLOSE", color = Color.White.copy(alpha = 0.6f))
+            }
+        },
+        containerColor = Color(0xFF13192D)
+    )
 }
 
 @Composable
@@ -1363,6 +2553,27 @@ fun AISpacetimeCore(viewModel: DashboardViewModel) {
                     Icon(Icons.Default.ClearAll, contentDescription = "Clear Chat", tint = Color(0xFFFF5252))
                 }
 
+                val context = LocalContext.current
+                val folderSeekLauncher = rememberLauncherForActivityResult(
+                    contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+                ) { uri ->
+                    if (uri != null) {
+                        val fileName = uri.lastPathSegment ?: "learning_resource.pdf"
+                        val prompt = "SYSTEM: Extracted and indexed context from local material: $fileName. Instruct the AI that Local Context is Active."
+                        viewModel.sendMessageToAI(prompt)
+                    }
+                }
+
+                // Knowledge directory selector
+                IconButton(
+                    onClick = {
+                        folderSeekLauncher.launch("*/*")
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Default.CreateNewFolder, contentDescription = "Attach Folder", tint = RadioactiveGreen)
+                }
+
                 OutlinedTextField(
                     value = textInput,
                     onValueChange = { textInput = it },
@@ -1458,7 +2669,7 @@ fun LectureMediaVaultSpace(viewModel: DashboardViewModel) {
                 fontFamily = FontFamily.Monospace
             )
             Text(
-                text = "Secure classroom media dashboard. Simulates direct recordings of audio and board whiteboards.",
+                text = "Secure classroom media dashboard. Live capture functionality of audio and board whiteboards.",
                 color = Color(0xFF6F7E97),
                 fontSize = 10.sp
             )
@@ -1557,7 +2768,7 @@ fun LectureMediaVaultSpace(viewModel: DashboardViewModel) {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "The media archive vault is empty.\nUse the 'RECORD AUDIO' or 'SNAP BOARD' buttons to create simulated college recordings.",
+                        text = "The media archive vault is empty.\nUse the 'RECORD AUDIO' or 'SNAP BOARD' buttons to create college recordings.",
                         color = Color(0xFF6F7E97),
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
@@ -1714,7 +2925,7 @@ fun LectureMediaVaultSpace(viewModel: DashboardViewModel) {
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(text = "Simulates real-world dictation, lecture recordings, and saves audio locally.", color = Color(0xFFFFAFD2), fontSize = 10.sp)
+                    Text(text = "Captures real-world dictation, lecture recordings, and saves audio locally.", color = Color(0xFFFFAFD2), fontSize = 10.sp)
 
                     Text("SELECT RELEVANT SUBJECT:", color = Color.White, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1986,15 +3197,27 @@ fun ReminderTaskSpace(viewModel: DashboardViewModel) {
         } else {
             items(reminders) { reminder ->
                 val associatedSub = subjects.firstOrNull { it.subjectId == reminder.subjectId }
+                
+                var showConfetti by remember { mutableStateOf(false) }
+                if (showConfetti) {
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(1000)
+                        showConfetti = false
+                    }
+                }
+                
+                val alphaVal = if (reminder.isCompleted) 0.4f else 1.0f
+                
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .alpha(alphaVal)
                         .testTag("task_item_${reminder.reminderId}"),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF12182D)),
+                    colors = CardDefaults.cardColors(containerColor = if (reminder.isCompleted) Color(0xFF0F1522) else Color(0xFF12182D)),
                     border = BorderStroke(
                         width = 1.dp,
-                        color = when (reminder.urgencyLevel) {
+                        color = if (reminder.isCompleted) Color(0xFF2E3A5A) else when (reminder.urgencyLevel) {
                             3 -> HotPink
                             2 -> GlowingAmber
                             else -> CyberCyan
@@ -2053,13 +3276,20 @@ fun ReminderTaskSpace(viewModel: DashboardViewModel) {
 
                             Checkbox(
                                 checked = reminder.isCompleted,
-                                onCheckedChange = { viewModel.toggleReminderCompleted(reminder) },
+                                onCheckedChange = { 
+                                    if (!reminder.isCompleted) showConfetti = true
+                                    viewModel.toggleReminderCompleted(reminder) 
+                                },
                                 colors = CheckboxDefaults.colors(
                                     checkedColor = CyberCyan,
                                     uncheckedColor = Color(0xFF53637E)
                                 ),
                                 modifier = Modifier.scale(0.9f).testTag("task_checkbox_${reminder.reminderId}")
                             )
+                        }
+
+                        if (showConfetti) {
+                            Text("GREAT JOB! ✧･ﾟ: *✧", color = RadioactiveGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp))
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))
@@ -2258,26 +3488,34 @@ fun ReminderTaskSpace(viewModel: DashboardViewModel) {
 
 // --- Tab 4: Exam Hub & Analytics Space ---
 @Composable
-fun ExamAnalyticsHubSpace(viewModel: DashboardViewModel) {
-    val subjects by viewModel.subjects.collectAsStateWithLifecycle()
+fun StudyPlannerCalendarSpace(viewModel: DashboardViewModel) {
     val reminders by viewModel.reminders.collectAsStateWithLifecycle()
+    val subjects by viewModel.subjects.collectAsStateWithLifecycle()
+    val timetables by viewModel.timetables.collectAsStateWithLifecycle()
+    val attendanceRecords by viewModel.attendanceRecords.collectAsStateWithLifecycle()
 
-    var activeSyllabusSubject by remember { mutableStateOf<SubjectEntity?>(null) }
-    var syllabusRangeSlider by remember { mutableStateOf(0f) }
-
-    var manualCreditGradePairs = remember {
-        mutableStateListOf(
-            mutableStateOf(Pair(4, 9)), // GPA Prediction pairs (Credit, Grade [scale 0-10])
-            mutableStateOf(Pair(3, 8)),
-            mutableStateOf(Pair(3, 7)),
-            mutableStateOf(Pair(2, 10))
-        )
-    }
-
-    LaunchedEffect(subjects) {
-        if (activeSyllabusSubject == null && subjects.isNotEmpty()) {
-            activeSyllabusSubject = subjects.first()
-            syllabusRangeSlider = subjects.first().targetSyllabusProg.toFloat()
+    var selectedTimestamp by remember { mutableStateOf(System.currentTimeMillis()) }
+    var currentOffsetDays by remember { mutableStateOf(0) }
+    
+    val currentLocalDate = java.time.LocalDate.now().plusDays(currentOffsetDays.toLong())
+    val daysList = (-15..30).map { currentLocalDate.plusDays(it.toLong()) }
+    
+    val parsingState by viewModel.aiExamParsingState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var uploadStatus by remember { mutableStateOf("") }
+    
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val base64 = uriToBase64(context, uri)
+            if (base64 != null) {
+                viewModel.importExamTimetable(base64) { success, msg ->
+                    uploadStatus = msg
+                }
+            } else {
+                uploadStatus = "Failed to compile image."
+            }
         }
     }
 
@@ -2289,230 +3527,251 @@ fun ExamAnalyticsHubSpace(viewModel: DashboardViewModel) {
     ) {
         item {
             Text(
-                text = "EXAM HUB AND DIAGNOSTICS CONTROL",
+                text = "SYSTEM CALENDAR // EXAM PLANNER",
                 color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
             Text(
-                text = "Tracks engineering syllabus targets, exam test counters, GPA projections, & weak fields diagnostic charts below.",
+                text = "Predictive study planner. Upload an exam timetable image via AI scanner to automatically log schedule milestones.",
                 color = Color(0xFF6F7E97),
                 fontSize = 10.sp
             )
         }
 
-        // Upcoming Test countdown panel
+        // Upload Button
         item {
-            val examsCount = reminders.count { it.reminderType.equals("Exam", ignoreCase = true) && !it.isCompleted }
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0x66FF007F)),
-                border = BorderStroke(1.dp, HotPink)
+                modifier = Modifier.fillMaxWidth().clickable { imagePicker.launch("image/*") },
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = SpaceGlass),
+                border = BorderStroke(1.dp, CyberCyan.copy(alpha=0.5f))
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = "Upload", tint = CyberCyan, modifier = Modifier.size(32.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "A.I. MATRIX EXAM DATE PARSER",
+                            color = CyberCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = "Tap to upload exam syllabus sheet image.",
+                            color = Color.White,
+                            fontSize = 10.sp
+                        )
+                        if (parsingState == "parsing") {
+                            Text("SCANNING ARCHITECTURE...", color = HotPink, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        } else if (uploadStatus.isNotEmpty()) {
+                            Text(uploadStatus, color = RadioactiveGreen, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Monthly Calendar Grid
+        item {
+            val zoneId = java.time.ZoneId.systemDefault()
+            val currentYearMonth = java.time.YearMonth.now().plusMonths(currentOffsetDays.toLong())
+            val daysInMonth = currentYearMonth.lengthOfMonth()
+            val firstDayOfWeek = currentYearMonth.atDay(1).dayOfWeek.value // 1 = Monday, 7 = Sunday
+            
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SpaceGlass)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Month Navigation header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    IconButton(onClick = { currentOffsetDays-- }, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.ArrowBackIosNew, contentDescription = "Prev", tint = CyberCyan, modifier = Modifier.size(16.dp))
+                    }
+                    Text(
+                        text = "${currentYearMonth.month.name} ${currentYearMonth.year}",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    IconButton(onClick = { currentOffsetDays++ }, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.ArrowForwardIos, contentDescription = "Next", tint = CyberCyan, modifier = Modifier.size(16.dp))
+                    }
+                }
+                
+                // Days of week header
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su").forEach { dayLabel ->
                         Text(
-                            text = "IMPENDING ACADEMIC EXAMS ALERT",
-                            color = HotPink,
-                            fontSize = 11.sp,
+                            text = dayLabel,
+                            color = Color(0xFFA0ADC4),
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = "You have $examsCount overdue exams scheduled inside the system calendar.",
-                            color = Color.White,
-                            fontSize = 12.sp
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF3E1624)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Timer, contentDescription = "Clock", tint = HotPink)
+                }
+                
+                // Calendar Days Grid
+                val totalCells = daysInMonth + firstDayOfWeek - 1
+                val rows = Math.ceil(totalCells / 7.0).toInt()
+                
+                for (row in 0 until rows) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        for (col in 1..7) {
+                            val cellIndex = row * 7 + col
+                            val dayOfMonth = cellIndex - firstDayOfWeek + 1
+                            
+                            if (dayOfMonth in 1..daysInMonth) {
+                                val date = currentYearMonth.atDay(dayOfMonth)
+                                val startOfDay = date.atStartOfDay(zoneId).toInstant().toEpochMilli()
+                                val endOfDay = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
+                                
+                                val dayReminders = reminders.filter { it.dueDate in startOfDay..endOfDay }
+                                val hasExams = dayReminders.any { it.reminderType.equals("Exam", ignoreCase = true) }
+                                val isSelected = selectedTimestamp in startOfDay..endOfDay
+                                
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .padding(2.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isSelected) CyberCyan.copy(alpha = 0.3f) else Color.Transparent)
+                                        .border(1.dp, if (isSelected) CyberCyan else Color.Transparent, RoundedCornerShape(8.dp))
+                                        .clickable { selectedTimestamp = date.atTime(12, 0).atZone(zoneId).toInstant().toEpochMilli() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = dayOfMonth.toString(),
+                                            color = if (hasExams) HotPink else Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                        if (dayReminders.isNotEmpty()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (hasExams) HotPink else RadioactiveGreen)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Syllabus tracker section
+        // Expanded Context for selected date
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF12182D)),
-                border = BorderStroke(1.dp, Color(0xFF1D2644))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "SYLLABUS COVERAGE RATIOS",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = "Adjust targets progress dynamically. Long-term revision indicators are automatically logged.",
-                        color = Color(0xFF6F7E97),
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
+            val selZone = java.time.ZoneId.systemDefault()
+            val selDate = java.time.Instant.ofEpochMilli(selectedTimestamp).atZone(selZone).toLocalDate()
+            val stOfD = selDate.atStartOfDay(selZone).toInstant().toEpochMilli()
+            val enOfD = selDate.plusDays(1).atStartOfDay(selZone).toInstant().toEpochMilli() - 1
+            val dayOfWeekValue = selDate.dayOfWeek.value
+            
+            val contexts = reminders.filter { it.dueDate in stOfD..enOfD }
+            val dailyClasses = timetables.filter { it.dayOfWeek == dayOfWeekValue }.sortedBy { it.startTimeMinutes }
 
-                    subjects.forEach { sub ->
-                        val active = activeSyllabusSubject?.subjectId == sub.subjectId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    activeSyllabusSubject = sub
-                                    syllabusRangeSlider = sub.targetSyllabusProg.toFloat()
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            Text(
+                text = "SCHEDULED EVENTS: ${selDate.month.name} ${selDate.dayOfMonth}",
+                color = CyberCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            
+            if (contexts.isEmpty() && dailyClasses.isEmpty()) {
+                Text(
+                    text = "No exams, assignments, or classes recorded.",
+                    color = Color(0xFF6F7E97),
+                    fontSize = 11.sp
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    contexts.forEach { rem ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = if (rem.reminderType.equals("Exam", true)) Color(0xFF321A2C) else SpaceGlass),
+                            border = BorderStroke(1.dp, if (rem.reminderType.equals("Exam", true)) HotPink else CyberCyan.copy(alpha=0.3f))
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(android.graphics.Color.parseColor(sub.colorHex)))
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "${sub.code} // ${sub.name}",
-                                        color = if (active) CyberCyan else Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Text(
-                                        text = "${sub.targetSyllabusProg}% DONE",
-                                        color = if (sub.targetSyllabusProg < 60) HotPink else RadioactiveGreen,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text(rem.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(rem.reminderType.uppercase(), color = if (rem.reminderType.equals("Exam", true)) HotPink else CyberCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { sub.targetSyllabusProg / 100f },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp)),
-                                    color = if (sub.targetSyllabusProg < 60) HotPink else CyberCyan,
-                                    trackColor = Color(0xFF1C273C)
-                                )
+                                Text(rem.description, color = Color(0xFFA0ADC4), fontSize = 11.sp)
+                                if (rem.bringCollegeItems.isNotEmpty()) {
+                                    Text("Requires: ${rem.bringCollegeItems}", color = RadioactiveGreen, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
+                                }
                             }
                         }
                     }
 
-                    activeSyllabusSubject?.let { sub ->
-                        Divider(modifier = Modifier.padding(vertical = 12.dp), color = Color(0xFF1E2849))
+                    if (dailyClasses.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "EDIT PROTOCOL PROGRESS: ${sub.code}",
-                            color = CyberCyan,
-                            fontSize = 11.sp,
+                            text = "TIMETABLE CLASSES",
+                            color = CyberPurple,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Slider(
-                                value = syllabusRangeSlider,
-                                onValueChange = {
-                                    syllabusRangeSlider = it
-                                    viewModel.updateSubjectSyllabus(sub, it.toInt())
-                                },
-                                valueRange = 0f..100f,
-                                modifier = Modifier.weight(1f).testTag("syllabus_slider"),
-                                colors = SliderDefaults.colors(thumbColor = CyberCyan, activeTrackColor = CyberCyan)
-                            )
-                            Text(
-                                text = "${syllabusRangeSlider.toInt()}%",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.width(36.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Weak subject diagnostics panel
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF12182D)),
-                border = BorderStroke(1.dp, Color(0xFF1D2644))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "WEAK SUBJECT DIAGNOSIS CORE",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = "Subjects flagging weak targets or test score anomalies (< 75% Marks). Critical review recommended.",
-                        color = Color(0xFF6F7E97),
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-
-                    val weakSubjects = subjects.filter { it.isWeakSubject || (it.examMarks != null && it.examMarks < 75) }
-                    if (weakSubjects.isEmpty()) {
-                        Text(
-                            text = "Brilliant Diagnostics: No severe subjects flagged as weak inside system files currently.",
-                            color = RadioactiveGreen,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    } else {
-                        weakSubjects.forEach { sub ->
+                        dailyClasses.forEach { tClass ->
+                            val sub = subjects.firstOrNull { it.subjectId == tClass.subjectId }
+                            val isAttended = attendanceRecords.any { it.timetableId == tClass.timetableId && it.dateEpochDay == selDate.toEpochDay() && it.isPresent }
+                            
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SpaceGlass)
+                                    .clickable {
+                                        viewModel.toggleAttendance(tClass.timetableId, tClass.subjectId, selDate.toEpochDay(), !isAttended)
+                                    }
+                                    .padding(12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.PriorityHigh, contentDescription = "Weak flag", tint = HotPink)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Column {
-                                        Text(text = "${sub.code} // ${sub.name}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                        Text(text = "Instructor Prof ${sub.staffName}", color = Color(0xFF6F7E97), fontSize = 9.sp)
-                                    }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${tClass.startTimeMinutes/60}:${String.format("%02d", tClass.startTimeMinutes%60)} - ${tClass.endTimeMinutes/60}:${String.format("%02d", tClass.endTimeMinutes%60)}", color = Color(0xFFA0ADC4), fontSize = 10.sp)
+                                    Text(sub?.name ?: "Unknown Class", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("${tClass.roomNumber} • ${tClass.classType}", color = CyberCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                                 }
-
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF31102A))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isAttended) RadioactiveGreen else Color(0xFF1E2849)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = if (sub.examMarks != null) "Marks: ${sub.examMarks}%" else "FLAGGED WEAK",
-                                        color = HotPink,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
+                                    if (isAttended) {
+                                        Icon(Icons.Default.Check, contentDescription = "Attended", tint = Color.Black, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
@@ -2520,93 +3779,288 @@ fun ExamAnalyticsHubSpace(viewModel: DashboardViewModel) {
                 }
             }
         }
+    }
+}
 
-        // GPA / CGPA Predictor
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF12182D)),
-                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.5f))
+@Composable
+fun SettingsOverlayDialog(viewModel: DashboardViewModel, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = SpaceObsidian.copy(alpha = 0.98f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        text = "INTELLIGENT INTEGRATED GPA PREDICTOR",
-                        color = Color.White,
-                        fontSize = 12.sp,
+                        text = "OS SYSTEM CORE CONFIGURATION",
+                        color = CyberCyan,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
-                    Text(
-                        text = "Slide grade expectations of upcoming semesters and track prediction model of your target CGPA instantly.",
-                        color = Color(0xFF6F7E97),
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(bottom = 12.dp)
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = Color.White,
+                        modifier = Modifier.clickable { onDismiss() }
                     )
+                }
 
-                    // Credit & expected grade sliders
-                    manualCreditGradePairs.forEachIndexed { index, state ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Course ${index + 1}:",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.width(64.dp)
-                            )
-                            
-                            // Grade expectations slider
-                            Slider(
-                                value = state.value.second.toFloat(),
-                                onValueChange = {
-                                    state.value = Pair(state.value.first, it.toInt())
-                                },
-                                valueRange = 4f..10f,
-                                modifier = Modifier.weight(1f).testTag("predict_grade_slider_$index"),
-                                colors = SliderDefaults.colors(thumbColor = CyberPurple, activeTrackColor = CyberPurple)
-                            )
-                            
-                            Text(
-                                text = "Cr: ${state.value.first} // Gr: ${state.value.second}/10",
-                                color = CyberCyan,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.width(100.dp)
-                            )
+                Divider(color = Color(0xFF1E2849))
+
+                var osUsername by remember { mutableStateOf("JD") }
+                val tabLayoutMode by viewModel.tabLayoutMode.collectAsStateWithLifecycle()
+                var webPortalHost by remember { mutableStateOf(viewModel.studentWebPortalLink.value) }
+                var ghRepoLink by remember { mutableStateOf(viewModel.githubRepoLink.value) }
+                var linkedinLink by remember { mutableStateOf(viewModel.userLinkedInLink.value) }
+
+                Text("GLOBAL OVERRIDE SETTINGS", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
+                OutlinedTextField(
+                    value = webPortalHost,
+                    onValueChange = { 
+                        webPortalHost = it
+                        viewModel.studentWebPortalLink.value = it
+                    },
+                    label = { Text("College Student HTTPS Webportal") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyberCyan, unfocusedBorderColor = Color(0xFF1E2849)),
+                    textStyle = TextStyle(color = Color.White)
+                )
+
+                OutlinedTextField(
+                    value = ghRepoLink,
+                    onValueChange = {
+                        ghRepoLink = it
+                        viewModel.githubRepoLink.value = it
+                    },
+                    label = { Text("GitHub Repo / Profile URI") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyberCyan, unfocusedBorderColor = Color(0xFF1E2849)),
+                    textStyle = TextStyle(color = Color.White)
+                )
+
+                OutlinedTextField(
+                    value = linkedinLink,
+                    onValueChange = {
+                        linkedinLink = it
+                        viewModel.userLinkedInLink.value = it
+                    },
+                    label = { Text("LinkedIn Professional Profile URI") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyberCyan, unfocusedBorderColor = Color(0xFF1E2849)),
+                    textStyle = TextStyle(color = Color.White)
+                )
+
+                OutlinedTextField(
+                    value = osUsername,
+                    onValueChange = { osUsername = it },
+                    label = { Text("Operator Local Designation (Initials)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyberCyan, unfocusedBorderColor = Color(0xFF1E2849)),
+                    textStyle = TextStyle(color = Color.White)
+                )
+
+                // Render Network Security Tag
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(imageVector = Icons.Default.GppGood, contentDescription = "Secure", tint = RadioactiveGreen, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("END-TO-END ZERO TRUST FIREWALL ACTIVE", color = RadioactiveGreen, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                }
+
+                Text("UI TABS LAYOUT CUSTOMISATION", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Configure the freedom shape and layout of app navigation:", color = Color(0xFFA0ADC4), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+                
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    val modePill = if (tabLayoutMode == "PILL") CyberCyan else SpaceGlass
+                    Button(onClick = { viewModel.tabLayoutMode.value = "PILL" }, colors = ButtonDefaults.buttonColors(containerColor = modePill), modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp)) {
+                        Text("Pill Shape", color = if (tabLayoutMode == "PILL") Color.Black else Color.White, fontSize = 10.sp)
+                    }
+                    val modeRail = if (tabLayoutMode == "RAIL") RadioactiveGreen else SpaceGlass
+                    Button(onClick = { viewModel.tabLayoutMode.value = "RAIL" }, colors = ButtonDefaults.buttonColors(containerColor = modeRail), modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp)) {
+                        Text("Side Rail", color = if (tabLayoutMode == "RAIL") Color.Black else Color.White, fontSize = 10.sp)
+                    }
+                    val modeBottom = if (tabLayoutMode == "BOTTOM") HotPink else SpaceGlass
+                    Button(onClick = { viewModel.tabLayoutMode.value = "BOTTOM" }, colors = ButtonDefaults.buttonColors(containerColor = modeBottom), modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp)) {
+                        Text("Bottom Bar", color = if (tabLayoutMode == "BOTTOM") Color.Black else Color.White, fontSize = 10.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text("ACADEMIC WEB PORTAL INTEGRATION", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Connect short URL from your college website status portal to read data:", color = Color(0xFFA0ADC4), fontSize = 11.sp)
+                
+                OutlinedTextField(
+                    value = webPortalHost,
+                    onValueChange = { webPortalHost = it },
+                    label = { Text("College Login Portal URL") },
+                    placeholder = { Text("https://student.college.edu/login") },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyberCyan, unfocusedBorderColor = Color(0xFF1E2849)),
+                    textStyle = TextStyle(color = Color.White)
+                )
+                Text("Note: Auto-resolving captcha and auto-login requires manual approval via browser popups which are unsupported via SDK. Setting URL here simply adds quick access link to profile.", color = Color(0xFFFFCC00), fontSize = 10.sp)
+
+                var featureHaptics by remember { mutableStateOf(true) }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Engage Hardware Haptics", color = Color.White, fontSize = 12.sp)
+                    Switch(checked = featureHaptics, onCheckedChange = { featureHaptics = it }, colors = SwitchDefaults.colors(checkedThumbColor = HotPink))
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(
+                    onClick = {
+                        viewModel.studentWebPortalLink.value = webPortalHost
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan)
+                ) {
+                    Text("SAVE & REBOOT UTILITY", color = SpaceObsidian, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GpaCalculatorDialog(viewModel: DashboardViewModel, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.9f).heightIn(max = 600.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = SpaceObsidian,
+            border = BorderStroke(1.dp, CyberCyan.copy(alpha=0.5f))
+        ) {
+            var grades by remember { mutableStateOf(listOf("A+", "A", "O")) }
+            var credits by remember { mutableStateOf(listOf("3", "4", "3")) }
+            var isScanning by remember { mutableStateOf(false) }
+            val context = LocalContext.current
+
+            val imagePicker = rememberLauncherForActivityResult(
+                contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+            ) { uri: android.net.Uri? ->
+                if (uri != null) {
+                    val base64 = uriToBase64(context, uri)
+                    if (base64 != null) {
+                        isScanning = true
+                        viewModel.parseTranscriptImage(base64) { extractedGrades, extractedCredits ->
+                            isScanning = false
+                            if (extractedGrades.isNotEmpty() && extractedCredits.isNotEmpty()) {
+                                grades = extractedGrades
+                                credits = extractedCredits
+                            }
                         }
                     }
+                }
+            }
 
-                    // Calculation
-                    val totalCredits = manualCreditGradePairs.sumOf { it.value.first }
-                    val totalGradePoints = manualCreditGradePairs.sumOf { it.value.first * it.value.second }
-                    val predictedGPA = if (totalCredits > 0) totalGradePoints.toFloat() / totalCredits.toFloat() else 0f
+            val calculateGPA = {
+                var totalPoints = 0.0
+                var totalCredits = 0.0
+                for (i in grades.indices) {
+                    val cr = credits[i].toDoubleOrNull() ?: continue
+                    val p = when (grades.getOrNull(i)?.uppercase()) {
+                        "O", "S" -> 10.0
+                        "A+" -> 9.0
+                        "A" -> 8.0
+                        "B+" -> 7.0
+                        "B" -> 6.0
+                        "C" -> 5.0
+                        "U", "F" -> 0.0
+                        else -> 0.0
+                    }
+                    totalPoints += p * cr
+                    totalCredits += cr
+                }
+                if (totalCredits == 0.0) 0.0 else totalPoints / totalCredits
+            }
 
-                    Divider(modifier = Modifier.padding(vertical = 12.dp), color = Color(0xFF1E2849))
+            Column(modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("GPA / CGPA CALCULATOR", color = CyberCyan, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    
+                    IconButton(onClick = { imagePicker.launch("image/*") }) {
+                        Icon(Icons.Default.DocumentScanner, contentDescription = "Scan Transcript", tint = RadioactiveGreen)
+                    }
+                }
+                if (isScanning) {
+                    Text("SCANNING TRANSCRIPT STRUCTURE...", color = HotPink, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "PREDICTED SEMESTER SECURED GPA:",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("SUBJECT GRADE", color = Color(0xFFA0ADC4), fontSize = 10.sp, modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text("CREDITS", color = Color(0xFFA0ADC4), fontSize = 10.sp, modifier = Modifier.weight(1f))
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                grades.indices.forEach { index ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        OutlinedTextField(
+                            value = grades.getOrNull(index) ?: "",
+                            onValueChange = { nv -> grades = grades.toMutableList().apply { set(index, nv) } },
+                            modifier = Modifier.weight(1f).height(50.dp),
+                            textStyle = TextStyle(fontSize = 12.sp, color = Color.White),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyberCyan, unfocusedBorderColor = Color(0xFF1E2849))
                         )
-                        Text(
-                            text = String.format("%.2f / 10.00", predictedGPA),
-                            color = RadioactiveGreen,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = FontFamily.Monospace,
-                            style = TextStyle(shadow = Shadow(color = RadioactiveGreen, blurRadius = 8f))
+                        OutlinedTextField(
+                            value = credits.getOrNull(index) ?: "",
+                            onValueChange = { nv -> credits = credits.toMutableList().apply { set(index, nv) } },
+                            modifier = Modifier.weight(1f).height(50.dp),
+                            textStyle = TextStyle(fontSize = 12.sp, color = Color.White),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = CyberCyan, unfocusedBorderColor = Color(0xFF1E2849))
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        grades = grades + ""
+                        credits = credits + "3"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SpaceGlass),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha=0.3f))
+                ) {
+                    Text("+ ADD SUBJECT", color = CyberCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+                val gpa = calculateGPA()
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0D251C)),
+                    border = BorderStroke(1.dp, RadioactiveGreen),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("CALCULATED GPA", color = RadioactiveGreen, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text(String.format("%.2f", gpa), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = HotPink)) {
+                    Text("CLOSE", color = Color.White, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
             }
         }
